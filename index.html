@@ -107,7 +107,7 @@
 <body>
 <div class="wrap">
   <header class="top">
-    <h1 style="margin:0"><img class="logo" src="img/logo-d0d2ca920f.png" width="1000" height="244" alt="GRANARY CLUB"></h1>
+    <h1 style="margin:0"><img class="logo" src="img/logo-88d2a264a9.png" width="1000" height="244" alt="GRANARY CLUB"></h1>
     <button class="board-btn" type="button" id="boardBtn">메뉴판 이미지로 보기</button>
   </header>
   <nav class="tabs" aria-label="메뉴 카테고리"><div class="tabs-inner"><a class="tab" href="#c0" data-target="c0">Coffee</a><a class="tab" href="#c1" data-target="c1">Non-Coffee</a><a class="tab" href="#c2" data-target="c2">Tea &amp; Ade</a><a class="tab" href="#c3" data-target="c3">Dessert</a><a class="tab" href="#c4" data-target="c4">Snacks</a><a class="tab" href="#c5" data-target="c5">Alcohol</a></div></nav>
@@ -181,6 +181,10 @@
   edge();
   spy();
 
+  /* a #cN deep link: jump there once, then drop the hash so closing an overlay doesn't jump back to it */
+  if (location.hash && !(history.state && history.state.ov))
+    window.addEventListener('load', function(){ history.replaceState(null, '', location.pathname + location.search); });
+
   /* ---------- overlays ---------- */
   var opened = null, opener = null, closing = false;
   function show(el, from){
@@ -204,6 +208,7 @@
     if (e.state && e.state.ov && !opened){ history.back(); return; } // came Forward onto a closed overlay's entry
     hide();
   });
+  if (history.state && history.state.ov) history.back(); // reloaded/restored with an overlay open: drop its leftover entry
   [].forEach.call(document.querySelectorAll('[data-close]'), function(b){ b.addEventListener('click', requestClose); });
 
   /* ---------- photo viewer ---------- */
