@@ -12,6 +12,7 @@
 - 저장소 공개 상태 (Public)
 - Settings → Pages 설정 (main 브랜치, 루트 `/`)
 - 첫 화면 파일 이름 `index.html` (루트에 그대로)
+- GitHub 계정 이름 `gipstudio` (계정 이름을 바꾸거나 저장소를 다른 계정·조직으로 옮기면(Transfer) 주소가 바뀝니다)
 
 디자인·사진·문구는 마음대로 바꿔도 됩니다.
 
