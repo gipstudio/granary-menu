@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>카페 그래너리 메뉴</title>
+<meta name="description" content="카페 그래너리 메뉴 사진">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f6f1e9">
+<style>
+  :root {
+    --bg: #f6f1e9;
+    --ink: #2b2520;
+    --muted: #8a7f73;
+    --line: #e2d8ca;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 48px 24px calc(48px + env(safe-area-inset-bottom));
+    text-align: center;
+    -webkit-text-size-adjust: 100%;
+  }
+  .brand {
+    font-size: 13px;
+    letter-spacing: 0.32em;
+    color: var(--muted);
+    margin: 0 0 14px;
+  }
+  h1 {
+    font-size: 30px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    margin: 0;
+  }
+  .rule {
+    width: 40px;
+    height: 1px;
+    background: var(--line);
+    margin: 28px auto;
+    border: 0;
+  }
+  p {
+    font-size: 16px;
+    line-height: 1.7;
+    margin: 0;
+    color: var(--ink);
+  }
+  .sub {
+    margin-top: 6px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  /* 메뉴 사진이 준비되면 이 영역에 넣는다 */
+  #menu { width: 100%; max-width: 560px; }
+</style>
+</head>
+<body>
+  <main id="menu">
+    <p class="brand">GRANARY</p>
+    <h1>카페 그래너리 메뉴</h1>
+    <hr class="rule">
+    <p>메뉴 사진을 준비하고 있습니다.</p>
+    <p class="sub">곧 이곳에서 메뉴를 사진으로 보실 수 있어요.</p>
+  </main>
+</body>
+</html>
