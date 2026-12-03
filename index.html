@@ -104,6 +104,7 @@
   .bscroll img{display:block;width:auto;height:auto;max-width:100%;max-height:100%;margin:0 auto;cursor:zoom-in}
   .zoomed .bscroll img{width:260%;max-width:1702px;max-height:none;cursor:zoom-out}
   .hint{font-size:12px;color:rgba(255,255,255,.6);text-align:center}
+  #board.zoomed .hint .in,#board:not(.zoomed) .hint .out{display:none}
 </style>
 </head>
 <body>
@@ -130,7 +131,7 @@
 <div class="ov" id="board" role="dialog" aria-modal="true" aria-label="메뉴판 이미지" hidden>
   <div class="vbar">
     <button class="icon-btn" type="button" data-close aria-label="닫기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-    <div class="title">메뉴판<div class="hint">탭하면 확대돼요</div></div><span></span>
+    <div class="title">메뉴판<div class="hint"><span class="in">탭하면 확대돼요</span><span class="out">탭하면 전체 보기</span></div></div><span></span>
   </div>
   <div class="bscroll" id="bscroll"><img id="bimg" alt="GRANARY CLUB 메뉴판"></div>
 </div>
@@ -292,6 +293,18 @@
       var br = bscroll.getBoundingClientRect();
       bscroll.scrollLeft = bimg.offsetLeft + fx * bimg.offsetWidth - (e.clientX - br.left);
       bscroll.scrollTop = bimg.offsetTop + fy * bimg.offsetHeight - (e.clientY - br.top);
+    });
+    /* keep the zoomed spot in view when the phone rotates (resize runs before the scroll clamp) */
+    var bfx = .5, bfy = .5;
+    bscroll.addEventListener('scroll', function(){
+      if (!board.classList.contains('zoomed')) return;
+      bfx = (bscroll.scrollLeft + bscroll.clientWidth / 2 - bimg.offsetLeft) / bimg.offsetWidth;
+      bfy = (bscroll.scrollTop + bscroll.clientHeight / 2 - bimg.offsetTop) / bimg.offsetHeight;
+    }, { passive: true });
+    window.addEventListener('resize', function(){
+      if (board.hidden || !board.classList.contains('zoomed')) return;
+      bscroll.scrollLeft = bimg.offsetLeft + bfx * bimg.offsetWidth - bscroll.clientWidth / 2;
+      bscroll.scrollTop = bimg.offsetTop + bfy * bimg.offsetHeight - bscroll.clientHeight / 2;
     });
   }
 
