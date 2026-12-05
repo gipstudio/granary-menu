@@ -15,7 +15,7 @@ test('생성된 메뉴에 보안 정책과 표시용 파일이 있다', () => {
   assert.match(html, /<meta name="referrer" content="no-referrer">/);
   assert.match(html, /pretendard@v[\d.]+\/[^"]+" integrity="sha384-[\w+/]+" crossorigin="anonymous"/);
   assert.match(html, /rel="noopener noreferrer"/);
-  assert.match(html, /<script defer src="menu\.js"><\/script>/);
+  assert.match(html, /<script defer src="menu\.js" data-measurement-id="(?:G-[A-Z0-9]+)?"><\/script>/);
   assert.match(html, /<link rel="stylesheet" href="menu\.css">/);
   assert.match(html, /<link rel="stylesheet" href="fonts\/special-elite\.css">/);
   for (const [asset] of html.matchAll(/(?:img|fonts)\/[\w.-]+/g)) {
@@ -37,10 +37,10 @@ function analytics({ measurementId = '', search = '', referrer = '', mobile = tr
   document.querySelector = () => link;
   document.referrer = referrer;
   const location = new URL('https://gipstudio.github.io/granary-menu/' + search);
-  const start = menu.slice(menu.indexOf('  function startAnalytics(){'), menu.lastIndexOf('})();'));
+  const start = menu.slice(menu.indexOf('  function startAnalytics('), menu.lastIndexOf('})();'));
   const send = runInNewContext(
-    start.replace(/const measurementId = '[^']*'/, `const measurementId = '${measurementId}'`) + '\nstartAnalytics()',
-    { window, document, location, URL, URLSearchParams,
+    start + '\nstartAnalytics(measurementId)',
+    { window, document, location, URL, URLSearchParams, measurementId,
       navigator: { userAgentData: { mobile }, userAgent: '' },
       performance: { now: () => time } }
   );

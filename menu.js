@@ -1,7 +1,8 @@
 (function(){
   if (window.top !== window.self) return;
 
-  const trackEvent = startAnalytics();
+  const measurementId = document.currentScript.dataset.measurementId;
+  const trackEvent = startAnalytics(measurementId);
   var data = JSON.parse(document.getElementById('menu-data').textContent);
   var doc = document.documentElement;
   var nav = document.querySelector('.tabs');
@@ -179,8 +180,7 @@
     else if (opened === viewer && e.key === 'ArrowLeft') go(idx - 1);
   });
 
-  function startAnalytics(){
-    const measurementId = '';
+  function startAnalytics(measurementId){
     if (!/^G-[A-Z0-9]+$/.test(measurementId)) return function(){};
 
     const source = new URLSearchParams(location.search).get('src');
