@@ -70,12 +70,15 @@ test('유입 분류 및 허용한 QR 꼬리표만 집계한다', () => {
   ];
   for (const [inputs, origin, tag] of cases) {
     const state = analytics({ measurementId: 'G-TEST123', ...inputs });
-    const [, name, params] = state.events()[0];
-    assert.equal(name, 'page_view');
-    assert.equal(params.visit_source, origin);
-    assert.equal(params.qr_source, tag);
-    assert.equal(params.page_location, 'https://gipstudio.github.io/granary-menu/');
-    assert.ok(['', 'https://www.instagram.com/', 'https://www.naver.com/'].includes(params.page_referrer));
+    const commands = state.window.dataLayer;
+    const [, context] = commands.find(command => command[0] === 'set');
+    const [, , config] = commands.find(command => command[0] === 'config');
+    assert.equal(context.visit_source, origin);
+    assert.equal(context.qr_source, tag);
+    assert.equal(config.page_location, 'https://gipstudio.github.io/granary-menu/');
+    assert.ok(['', 'https://www.instagram.com/', 'https://www.naver.com/'].includes(config.page_referrer));
+    assert.equal(state.events().length, 0);
+    assert.equal(commands.filter(command => command[0] === 'config').length, 1);
     assert.equal(state.appended.length, 1);
   }
 });

@@ -216,19 +216,17 @@
       ad_personalization: 'denied'
     });
     gtag('js', new Date());
+    gtag('set', visitContext);
     gtag('config', measurementId, {
       ...pageContext,
       cookie_path: new URL('./', location.href).pathname,
       cookie_flags: 'SameSite=Lax;Secure',
-      send_page_view: false,
       allow_google_signals: false,
       allow_ad_personalization_signals: false
     });
     function send(name, details){
       gtag('event', name, { ...pageContext, ...visitContext, ...details, send_to: measurementId });
     }
-    send('page_view');
-
     const tag = document.createElement('script');
     tag.async = true;
     tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + measurementId;
