@@ -55,3 +55,7 @@
 GA4 측정 ID는 `index.html`의 `menu.js` 태그에 있는 `data-measurement-id` 한 곳에서 관리합니다. 활성화 전에 웹 데이터 스트림에서 향상된 측정과 광고 신호를 끕니다. 향상된 측정을 끄면 페이지 히스토리 변경, 스크롤, 외부 클릭이 자동으로 중복 집계되는 일을 막을 수 있습니다.
 
 보고서에서 유입 경로와 테이블 꼬리표를 구분하려면 GA4 이벤트 범위 맞춤 측정기준에 `visit_source`와 `qr_source`를 등록합니다. 새 QR은 `?src=table1`처럼 `table` 뒤에 1~9999 사이의 번호를 붙입니다. `qr_likely`는 리퍼러 없는 휴대폰 방문을 표시합니다. 앱이 리퍼러를 생략하거나 휴대폰에서 주소를 직접 열었을 때도 해당할 수 있습니다.
+
+## 품절·추천 표시
+
+품절·추천 표시는 깁모트(GIPmote)의 공개 읽기 함수(`granary_menu_public_state`)에서 불러오며, 응답에 실패하면 기존 메뉴판을 그대로 유지합니다. 메뉴 줄 이름(`p.name`)과 정확히 같을 때만 적용되므로 `메뉴.csv`의 영문 메뉴 표기, `index.html` CSP의 `connect-src` Supabase 주소(`https://huznowhfdswfofccaqsb.supabase.co`), `menu.js`의 공개 읽기 함수 주소와 공개 키(`apikey`)는 바꾸지 않습니다.
