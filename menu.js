@@ -201,18 +201,21 @@
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
     if (!Array.isArray(payload.items)) return null;
     var maxItems = 200;
+    if (payload.items.length > maxItems) return null;
+    var hasOwn = Object.prototype.hasOwnProperty;
     var map = new Map();
-    var limit = Math.min(payload.items.length, maxItems);
-    for (var i = 0; i < limit; i++){
+    for (var i = 0; i < payload.items.length; i++){
       var item = payload.items[i];
       if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+      if (!hasOwn.call(item, 'name') || !hasOwn.call(item, 'sold_out') ||
+          !hasOwn.call(item, 'featured') || !hasOwn.call(item, 'label')) return null;
       if (typeof item.name !== 'string') return null;
       var name = item.name.trim();
       if (!name) return null;
       if (typeof item.sold_out !== 'boolean') return null;
-      var featured = item.featured === undefined ? null : item.featured;
+      var featured = item.featured;
       if (featured !== null && featured !== 'today' && featured !== 'season') return null;
-      var label = item.label === undefined ? null : item.label;
+      var label = item.label;
       if (label !== null && typeof label !== 'string') return null;
       var badgeLabel = null;
       if (featured){

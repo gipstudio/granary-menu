@@ -344,7 +344,7 @@ test('메뉴 이름이 앞뒤 공백 제거 후 정확히 일치할 때만 품�
   harness.controller.stop();
 });
 
-test('이상한 응답과 200줄을 넘는 항목은 무시한다', () => {
+test('이상한 응답·칸이 빠진 행·201개 응답은 통째로 거부하고 정상 200개는 적용한다', () => {
   const { parseMenuState } = loadMenuStatusModule();
   const invalidPayloads = [
     null,
@@ -355,35 +355,61 @@ test('이상한 응답과 200줄을 넘는 항목은 무시한다', () => {
     { items: null },
     { items: 'bad' },
     { items: ['bad'] },
+    { items: [{ sold_out: true, featured: null, label: null }] },
+    { items: [{ name: 'Vin Chaud', featured: null, label: null }] },
+    { items: [{ name: 'Vin Chaud', sold_out: true, label: null }] },
+    { items: [{ name: 'Vin Chaud', sold_out: true, featured: null }] },
+    { items: [{ name: 'Vin Chaud', sold_out: true, featured: undefined, label: null }] },
+    { items: [{ name: 'Vin Chaud', sold_out: true, featured: null, label: undefined }] },
     { items: [{ name: 123, sold_out: true, featured: null, label: null }] },
     { items: [{ name: '   ', sold_out: true, featured: null, label: null }] },
     { items: [{ name: 'Vin Chaud', sold_out: 'true', featured: null, label: null }] },
     { items: [{ name: 'Vin Chaud', sold_out: true, featured: 'best', label: null }] },
+    { items: [{ name: 'Vin Chaud', sold_out: true, featured: '', label: null }] },
+    { items: [{ name: 'Vin Chaud', sold_out: true, featured: 1, label: null }] },
     { items: [{ name: 'Vin Chaud', sold_out: true, featured: 'today', label: 123 }] }
   ];
   for (const bad of invalidPayloads) {
     assert.equal(parseMenuState(bad), null);
   }
 
-  const over200 = Array.from({ length: 205 }, (_, i) => ({
-    name: i === 199 ? 'Vin Chaud' : i === 200 ? 'Americano' : `Item ${i}`,
+  const exact200 = Array.from({ length: 200 }, (_, i) => ({
+    name: i === 199 ? 'Vin Chaud' : `Item ${i}`,
     sold_out: true,
     featured: null,
     label: null
   }));
-  const parsed = parseMenuState({ generated_at: '2026-12-08T00:00:00Z', items: over200 });
-  assert.equal(parsed.size, 200);
-  assert.equal(parsed.get('Vin Chaud').soldOut, true);
-  assert.equal(parsed.has('Americano'), false);
+  const parsed200 = parseMenuState({ generated_at: '2026-12-08T00:00:00Z', items: exact200 });
+  assert.equal(parsed200.size, 200);
+  assert.equal(parsed200.get('Vin Chaud').soldOut, true);
+
+  const over200 = exact200.concat({
+    name: 'Americano',
+    sold_out: true,
+    featured: null,
+    label: null
+  });
+  assert.equal(over200.length, 201);
+  assert.equal(parseMenuState({ generated_at: '2026-12-08T00:00:00Z', items: over200 }), null);
 });
 
-test('정상 행과 형식이 깨진 행이 섞인 응답은 전체를 버리고 마지막 정상 화면을 유지한다', async () => {
+test('칸 누락·featured 오값·깨진 행 섞임·201개 응답은 전체를 버리고 마지막 정상 화면을 유지한다', async () => {
   const { parseMenuState } = loadMenuStatusModule();
-  const mixedPayloads = [
+  const badUpdates = [
     {
       items: [
         { name: 'Brownie Tiramisu', sold_out: false, featured: 'today', label: '오늘의 추천' },
         { name: 'Vin Chaud', sold_out: 'true', featured: null, label: null }
+      ]
+    },
+    {
+      items: [
+        { name: 'Brownie Tiramisu', sold_out: false }
+      ]
+    },
+    {
+      items: [
+        { name: 'Brownie Tiramisu', sold_out: false, featured: 'today' }
       ]
     },
     {
@@ -397,43 +423,50 @@ test('정상 행과 형식이 깨진 행이 섞인 응답은 전체를 버리고
         { name: 'Brownie Tiramisu', sold_out: false, featured: 'today', label: '오늘의 추천' },
         'broken-row'
       ]
+    },
+    {
+      items: Array.from({ length: 201 }, (_, i) => ({
+        name: `Item ${i}`,
+        sold_out: false,
+        featured: null,
+        label: null
+      }))
     }
   ];
-  for (const mixed of mixedPayloads) {
-    assert.equal(parseMenuState(mixed), null);
+  for (const bad of badUpdates) {
+    assert.equal(parseMenuState(bad), null);
   }
 
   let response = {
     generated_at: '2026-12-08T00:00:00Z',
-    items: [{ name: 'Vin Chaud', sold_out: true, featured: null, label: null }]
+    items: [
+      { name: 'Vin Chaud', sold_out: true, featured: null, label: null },
+      { name: 'Brownie Tiramisu', sold_out: false, featured: 'today', label: '오늘의 추천' }
+    ]
   };
   const harness = statusHarness(['Vin Chaud', 'Brownie Tiramisu'], () =>
     Promise.resolve({ ok: true, json: () => Promise.resolve(response) })
   );
   assert.equal(await harness.controller.refresh(), true);
-  assert.deepEqual(harness.readItem(0), {
+  const expectedVin = {
     name: 'Vin Chaud',
     soldOut: true,
     badges: [{ className: 'badge badge-sold-out', text: '품절' }]
-  });
-  assert.deepEqual(harness.readItem(1), {
+  };
+  const expectedBrownie = {
     name: 'Brownie Tiramisu',
     soldOut: false,
-    badges: []
-  });
+    badges: [{ className: 'badge badge-today', text: '오늘의 추천' }]
+  };
+  assert.deepEqual(harness.readItem(0), expectedVin);
+  assert.deepEqual(harness.readItem(1), expectedBrownie);
 
-  response = mixedPayloads[0];
-  assert.equal(await harness.controller.refresh(), false);
-  assert.deepEqual(harness.readItem(0), {
-    name: 'Vin Chaud',
-    soldOut: true,
-    badges: [{ className: 'badge badge-sold-out', text: '품절' }]
-  });
-  assert.deepEqual(harness.readItem(1), {
-    name: 'Brownie Tiramisu',
-    soldOut: false,
-    badges: []
-  });
+  for (const bad of badUpdates) {
+    response = bad;
+    assert.equal(await harness.controller.refresh(), false);
+    assert.deepEqual(harness.readItem(0), expectedVin);
+    assert.deepEqual(harness.readItem(1), expectedBrownie);
+  }
   harness.controller.stop();
 });
 
