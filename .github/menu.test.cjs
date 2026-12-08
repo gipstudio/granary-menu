@@ -15,7 +15,7 @@ test('생성된 메뉴에 보안 정책과 표시용 파일이 있다', () => {
   assert.match(html, /<meta name="referrer" content="no-referrer">/);
   assert.match(html, /pretendard@v[\d.]+\/[^"]+" integrity="sha384-[\w+/]+" crossorigin="anonymous"/);
   assert.match(html, /rel="noopener noreferrer"/);
-  assert.match(html, /<script defer src="menu\.js" data-measurement-id="(?:G-[A-Z0-9]+)?"><\/script>/);
+  assert.match(html, /<script defer src="menu\.js" data-measurement-id="G-DEPBRG5NCJ"><\/script>/);
   assert.match(html, /<link rel="stylesheet" href="menu\.css">/);
   assert.match(html, /<link rel="stylesheet" href="fonts\/special-elite\.css">/);
   for (const [asset] of html.matchAll(/(?:img|fonts)\/[\w.-]+/g)) {
@@ -375,6 +375,66 @@ test('이상한 응답과 200줄을 넘는 항목은 무시한다', () => {
   assert.equal(parsed.size, 200);
   assert.equal(parsed.get('Vin Chaud').soldOut, true);
   assert.equal(parsed.has('Americano'), false);
+});
+
+test('정상 행과 형식이 깨진 행이 섞인 응답은 전체를 버리고 마지막 정상 화면을 유지한다', async () => {
+  const { parseMenuState } = loadMenuStatusModule();
+  const mixedPayloads = [
+    {
+      items: [
+        { name: 'Brownie Tiramisu', sold_out: false, featured: 'today', label: '오늘의 추천' },
+        { name: 'Vin Chaud', sold_out: 'true', featured: null, label: null }
+      ]
+    },
+    {
+      items: [
+        { name: 'Brownie Tiramisu', sold_out: false, featured: 'today', label: '오늘의 추천' },
+        { name: 'Vin Chaud', sold_out: true, featured: 'unknown', label: null }
+      ]
+    },
+    {
+      items: [
+        { name: 'Brownie Tiramisu', sold_out: false, featured: 'today', label: '오늘의 추천' },
+        'broken-row'
+      ]
+    }
+  ];
+  for (const mixed of mixedPayloads) {
+    assert.equal(parseMenuState(mixed), null);
+  }
+
+  let response = {
+    generated_at: '2026-12-08T00:00:00Z',
+    items: [{ name: 'Vin Chaud', sold_out: true, featured: null, label: null }]
+  };
+  const harness = statusHarness(['Vin Chaud', 'Brownie Tiramisu'], () =>
+    Promise.resolve({ ok: true, json: () => Promise.resolve(response) })
+  );
+  assert.equal(await harness.controller.refresh(), true);
+  assert.deepEqual(harness.readItem(0), {
+    name: 'Vin Chaud',
+    soldOut: true,
+    badges: [{ className: 'badge badge-sold-out', text: '품절' }]
+  });
+  assert.deepEqual(harness.readItem(1), {
+    name: 'Brownie Tiramisu',
+    soldOut: false,
+    badges: []
+  });
+
+  response = mixedPayloads[0];
+  assert.equal(await harness.controller.refresh(), false);
+  assert.deepEqual(harness.readItem(0), {
+    name: 'Vin Chaud',
+    soldOut: true,
+    badges: [{ className: 'badge badge-sold-out', text: '품절' }]
+  });
+  assert.deepEqual(harness.readItem(1), {
+    name: 'Brownie Tiramisu',
+    soldOut: false,
+    badges: []
+  });
+  harness.controller.stop();
 });
 
 test('화면이 다시 보일 때와 보이는 동안 60초마다 상태를 갱신한다', async () => {

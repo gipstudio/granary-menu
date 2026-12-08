@@ -203,19 +203,17 @@
     var maxItems = 200;
     var map = new Map();
     var limit = Math.min(payload.items.length, maxItems);
-    var validCount = 0;
     for (var i = 0; i < limit; i++){
       var item = payload.items[i];
-      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-      if (typeof item.name !== 'string') continue;
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+      if (typeof item.name !== 'string') return null;
       var name = item.name.trim();
-      if (!name) continue;
-      if (typeof item.sold_out !== 'boolean') continue;
+      if (!name) return null;
+      if (typeof item.sold_out !== 'boolean') return null;
       var featured = item.featured === undefined ? null : item.featured;
-      if (featured !== null && featured !== 'today' && featured !== 'season') continue;
+      if (featured !== null && featured !== 'today' && featured !== 'season') return null;
       var label = item.label === undefined ? null : item.label;
-      if (label !== null && typeof label !== 'string') continue;
-      validCount++;
+      if (label !== null && typeof label !== 'string') return null;
       var badgeLabel = null;
       if (featured){
         var trimmedLabel = label ? label.trim() : '';
@@ -227,7 +225,6 @@
       }
       map.set(name, { soldOut: item.sold_out, featured: featured, label: badgeLabel });
     }
-    if (payload.items.length > 0 && validCount === 0) return null;
     return map;
   }
 
