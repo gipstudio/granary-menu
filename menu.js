@@ -83,7 +83,7 @@
   var viewer = document.getElementById('viewer'), track = document.getElementById('vtrack');
   var counter = document.getElementById('vcount');
   var prev = viewer.querySelector('.prev'), next = viewer.querySelector('.next');
-  var slides = data.slides || [], built = false, idx = 0;
+  var slides = data.slides || [], built = false, idx = 0, menuStatus = null;
   function build(){
     slides.forEach(function(s){
       var fig = document.createElement('figure'); fig.className = 'slide';
@@ -99,6 +99,20 @@
       fig.appendChild(box); fig.appendChild(cap); track.appendChild(fig);
     });
     built = true;
+    if (menuStatus) applySlideStatuses(menuStatus.getState());
+  }
+  function applySlideStatuses(stateMap){
+    if (!built || !stateMap) return;
+    var slideEls = track.querySelectorAll('.slide');
+    for (var i = 0; i < slideEls.length; i++){
+      var fig = slideEls[i];
+      var vname = fig.querySelector('.vname');
+      var name = vname ? vname.textContent.trim() : '';
+      var status = name ? stateMap.get(name) || null : null;
+      fig.classList.toggle('is-sold-out', !!(status && status.soldOut));
+      var cap = fig.querySelector('figcaption');
+      if (cap) renderStatusBadges(document, cap, status, 'vbadges', null);
+    }
   }
   function load(i){
     for (var k = i - 1; k <= i + 2; k++){
@@ -179,6 +193,165 @@
     else if (opened === viewer && e.key === 'ArrowRight') go(idx + 1);
     else if (opened === viewer && e.key === 'ArrowLeft') go(idx - 1);
   });
+
+  menuStatus = startMenuStatus({ onApply: applySlideStatuses });
+
+  /* ---------- menu status ---------- */
+  function parseMenuState(payload){
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+    if (!Array.isArray(payload.items)) return null;
+    var maxItems = 200;
+    var map = new Map();
+    var limit = Math.min(payload.items.length, maxItems);
+    var validCount = 0;
+    for (var i = 0; i < limit; i++){
+      var item = payload.items[i];
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      if (typeof item.name !== 'string') continue;
+      var name = item.name.trim();
+      if (!name) continue;
+      if (typeof item.sold_out !== 'boolean') continue;
+      var featured = item.featured === undefined ? null : item.featured;
+      if (featured !== null && featured !== 'today' && featured !== 'season') continue;
+      var label = item.label === undefined ? null : item.label;
+      if (label !== null && typeof label !== 'string') continue;
+      validCount++;
+      var badgeLabel = null;
+      if (featured){
+        var trimmedLabel = label ? label.trim() : '';
+        badgeLabel = trimmedLabel || (featured === 'today' ? '오늘의 추천' : '시즌');
+      }
+      if (!item.sold_out && !featured){
+        map.delete(name);
+        continue;
+      }
+      map.set(name, { soldOut: item.sold_out, featured: featured, label: badgeLabel });
+    }
+    if (payload.items.length > 0 && validCount === 0) return null;
+    return map;
+  }
+
+  function renderStatusBadges(docRef, parent, status, extraClass, beforeNode){
+    var existing = parent.querySelector('.badges');
+    if (existing) parent.removeChild(existing);
+    if (!status || (!status.soldOut && !status.featured)) return;
+    var wrap = docRef.createElement('div');
+    wrap.className = extraClass ? 'badges ' + extraClass : 'badges';
+    if (status.soldOut){
+      var soldBadge = docRef.createElement('span');
+      soldBadge.className = 'badge badge-sold-out';
+      soldBadge.textContent = '품절';
+      wrap.appendChild(soldBadge);
+    }
+    if (status.featured && status.label){
+      var featBadge = docRef.createElement('span');
+      featBadge.className = 'badge badge-' + status.featured;
+      featBadge.textContent = status.label;
+      wrap.appendChild(featBadge);
+    }
+    if (beforeNode) parent.insertBefore(wrap, beforeNode);
+    else parent.appendChild(wrap);
+  }
+
+  function startMenuStatus(options){
+    var STATUS_URL = 'https://huznowhfdswfofccaqsb.supabase.co/rest/v1/rpc/granary_menu_public_state';
+    var STATUS_API_KEY = 'sb_publishable_TZOwQmgjnrXvfYGTkQiibA_Qqk32W-b';
+    var STATUS_TIMEOUT_MS = 4000;
+    var STATUS_POLL_MS = 60000;
+
+    var docRef = options && options.document || document;
+    var fetchFn = options && options.fetch || (typeof fetch === 'function' ? fetch : null);
+    var AbortCtrl = options && options.AbortController || (typeof AbortController === 'function' ? AbortController : null);
+    var setTimer = options && options.setTimeout || setTimeout;
+    var clearTimer = options && options.clearTimeout || clearTimeout;
+    var setPoll = options && options.setInterval || setInterval;
+    var clearPoll = options && options.clearInterval || clearInterval;
+    var onApply = options && options.onApply;
+
+    var latestState = null;
+    var pollId = null;
+    var seq = 0;
+
+    function applyToDom(stateMap){
+      latestState = stateMap;
+      var items = docRef.querySelectorAll ? docRef.querySelectorAll('.item') : [];
+      for (var i = 0; i < items.length; i++){
+        var el = items[i];
+        var nameEl = el.querySelector('p.name');
+        var name = nameEl ? nameEl.textContent.trim() : '';
+        var status = name ? stateMap.get(name) || null : null;
+        el.classList.toggle('is-sold-out', !!(status && status.soldOut));
+        var txt = el.querySelector('.txt');
+        if (txt) renderStatusBadges(docRef, txt, status, '', nameEl);
+      }
+      if (onApply) onApply(stateMap);
+    }
+
+    function refresh(){
+      if (!fetchFn) return Promise.resolve(false);
+      var mySeq = ++seq;
+      var controller = AbortCtrl ? new AbortCtrl() : null;
+      var timerId = controller ? setTimer(function(){ controller.abort(); }, STATUS_TIMEOUT_MS) : null;
+      var fetchOpts = {
+        method: 'POST',
+        headers: {
+          apikey: STATUS_API_KEY,
+          'Content-Type': 'application/json'
+        },
+        body: '{}'
+      };
+      if (controller) fetchOpts.signal = controller.signal;
+      return Promise.resolve().then(function(){
+        return fetchFn(STATUS_URL, fetchOpts);
+      }).then(function(res){
+        if (!res || !res.ok) return null;
+        return res.json();
+      }).then(function(payload){
+        if (mySeq !== seq) return false;
+        var parsed = parseMenuState(payload);
+        if (!parsed) return false;
+        applyToDom(parsed);
+        return true;
+      }).catch(function(){
+        return false;
+      }).then(function(applied){
+        if (timerId !== null) clearTimer(timerId);
+        return applied;
+      });
+    }
+
+    function stopPolling(){
+      if (pollId !== null){
+        clearPoll(pollId);
+        pollId = null;
+      }
+    }
+
+    function startPolling(){
+      if (pollId !== null || docRef.hidden) return;
+      pollId = setPoll(function(){
+        if (!docRef.hidden) refresh();
+      }, STATUS_POLL_MS);
+    }
+
+    docRef.addEventListener('visibilitychange', function(){
+      if (docRef.hidden){
+        stopPolling();
+      } else {
+        refresh();
+        startPolling();
+      }
+    });
+
+    refresh();
+    startPolling();
+
+    return {
+      refresh: refresh,
+      getState: function(){ return latestState; },
+      stop: stopPolling
+    };
+  }
 
   function startAnalytics(measurementId){
     if (!/^G-[A-Z0-9]+$/.test(measurementId)) return function(){};
