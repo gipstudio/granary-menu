@@ -23,10 +23,22 @@ test('생성된 메뉴에 보안 정책과 표시용 파일이 있다', () => {
   }
 });
 
-function analytics({ measurementId = '', search = '', referrer = '', mobile = true } = {}){
+function analytics({ measurementId = '', search = '', referrer = '', mobile = true, footerLink = true, storage = new Map(), blocked = false } = {}){
   const window = new EventTarget();
   const document = new EventTarget();
   const link = new EventTarget();
+  const toggle = new EventTarget();
+  toggle.hidden = true;
+  Object.defineProperty(window, 'localStorage', {
+    get(){
+      if (blocked) throw new Error('저장소 사용 차단');
+      return {
+        getItem: key => storage.get(key),
+        setItem: (key, value) => storage.set(key, value),
+        removeItem: key => storage.delete(key)
+      };
+    }
+  });
   const appended = [];
   let time = 0;
   window.scrollY = 0;
@@ -34,7 +46,8 @@ function analytics({ measurementId = '', search = '', referrer = '', mobile = tr
   document.head = { appendChild: tag => appended.push(tag) };
   document.documentElement = { scrollHeight: 1600, clientHeight: 600 };
   document.createElement = () => ({});
-  document.querySelector = () => link;
+  document.getElementById = id => id === 'analytics-toggle' ? toggle : null;
+  document.querySelector = sel => sel === 'footer a' && footerLink ? link : null;
   document.referrer = referrer;
   const location = new URL('https://gipstudio.github.io/granary-menu/' + search);
   const start = menu.slice(menu.indexOf('  function startAnalytics('), menu.lastIndexOf('})();'));
@@ -45,7 +58,8 @@ function analytics({ measurementId = '', search = '', referrer = '', mobile = tr
       performance: { now: () => time } }
   );
   return {
-    window, document, link, appended, send,
+    window, document, link, toggle, appended, send,
+    consents(){ return Array.from(window.dataLayer || []).filter(command => command[0] === 'consent'); },
     setTime(value){ time = value; },
     events(){ return Array.from(window.dataLayer || []).filter(command => command[0] === 'event'); }
   };
@@ -56,6 +70,95 @@ test('측정 ID가 비어 있으면 태그와 이벤트가 생성되지 않는�
   state.send('menu_board_zoom');
   assert.equal(state.window.dataLayer, undefined);
   assert.equal(state.appended.length, 0);
+});
+
+test('푸터가 현재 쿠키 사용을 알리고 인라인 핸들러 없이 방문 통계 버튼을 제공한다', () => {
+  const footer = html.match(/<footer>[\s\S]*?<\/footer>/)[0];
+  assert.match(footer, /개인을 식별하지 않는 메뉴 이용 통계를 위해 쿠키를 사용합니다\./);
+  assert.match(footer, /<button\b[^>]*\bid="analytics-toggle"[^>]*>방문 통계 끄기<\/button>/);
+  assert.doesNotMatch(footer, /\bon[a-z]+\s*=/i);
+  const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)[1];
+  assert.match(csp, /^default-src 'none';/);
+  assert.match(csp, /(?:^|; )script-src 'self' 'sha256-[A-Za-z0-9+/]+=' https:\/\/www\.googletagmanager\.com;/);
+  assert.doesNotMatch(csp, /'unsafe-(?:inline|eval|hashes)'/);
+});
+
+test('저장된 거부 상태는 태그 로드와 동의 명령을 막고 다시 켤 수 있다', () => {
+  const storage = new Map([['granary_analytics_opt_out', '1']]);
+  const state = analytics({ measurementId: 'G-DEPBRG5NCJ', search: '?src=table11', storage });
+  state.send('menu_board_zoom');
+  assert.equal(state.appended.length, 0);
+  assert.equal(state.consents().length, 0);
+  assert.equal(state.events().length, 0);
+  assert.equal(state.toggle.hidden, false);
+  assert.equal(state.toggle.textContent, '방문 통계 다시 켜기');
+
+  state.toggle.dispatchEvent(new Event('click'));
+  assert.equal(storage.has('granary_analytics_opt_out'), false);
+  assert.equal(state.appended.length, 1);
+  assert.match(state.appended[0].src, /\/gtag\/js\?id=G-DEPBRG5NCJ$/);
+  assert.equal(state.consents()[0][2].analytics_storage, 'granted');
+  state.send('menu_item_photo_open', { menu_item: 'Americano' });
+  state.send('menu_category_switch', { menu_category: 'Coffee' });
+  const [photo, category] = state.events();
+  assert.equal(photo[2].menu_item, 'Americano');
+  assert.equal(category[2].menu_category, 'Coffee');
+  assert.equal(photo[2].visit_source, 'qr_tagged');
+  assert.equal(photo[2].qr_source, 'table11');
+});
+
+test('실시간 거부는 이후 이벤트를 차단하고 다시 켜도 태그를 중복 로드하지 않는다', () => {
+  const storage = new Map();
+  const state = analytics({ measurementId: 'G-DEPBRG5NCJ', storage });
+  assert.equal(state.toggle.textContent, '방문 통계 끄기');
+  state.toggle.dispatchEvent(new Event('click'));
+  assert.equal(storage.get('granary_analytics_opt_out'), '1');
+  assert.deepEqual(Array.from(state.consents().at(-1)).slice(0, 2), ['consent', 'update']);
+  assert.equal(state.consents().at(-1)[2].analytics_storage, 'denied');
+  state.send('menu_board_zoom');
+  state.link.dispatchEvent(new Event('click'));
+  state.window.scrollY = 1000;
+  state.window.dispatchEvent(new Event('scroll'));
+  state.setTime(1000);
+  state.window.dispatchEvent(new Event('pagehide'));
+  assert.equal(state.events().length, 0);
+  assert.equal(analytics({ measurementId: 'G-DEPBRG5NCJ', storage }).appended.length, 0);
+
+  state.toggle.dispatchEvent(new Event('click'));
+  assert.equal(state.consents().at(-1)[2].analytics_storage, 'granted');
+  assert.equal(state.appended.length, 1);
+  assert.equal(Array.from(state.window.dataLayer).filter(command => command[0] === 'config').length, 1);
+  state.setTime(1500);
+  state.window.dispatchEvent(new Event('pagehide'));
+  assert.deepEqual(state.events().map(event => event[2].visible_ms), [500]);
+});
+
+test('저장소를 쓸 수 없어도 현재 페이지의 방문 통계를 끄고 켤 수 있다', () => {
+  const state = analytics({ measurementId: 'G-DEPBRG5NCJ', blocked: true });
+  assert.equal(state.appended.length, 1);
+  state.toggle.dispatchEvent(new Event('click'));
+  assert.equal(state.consents().at(-1)[2].analytics_storage, 'denied');
+  state.send('menu_board_zoom');
+  assert.equal(state.events().length, 0);
+  state.toggle.dispatchEvent(new Event('click'));
+  state.send('menu_board_zoom');
+  assert.equal(state.events().length, 1);
+});
+
+test('푸터 링크가 없어도 태그 초기화와 메뉴 이벤트가 동작한다', () => {
+  const state = analytics({ measurementId: 'G-DEPBRG5NCJ', footerLink: false });
+  assert.equal(state.appended.length, 1);
+  state.send('menu_board_zoom');
+  assert.equal(state.events()[0][1], 'menu_board_zoom');
+});
+
+test('메뉴 검사는 main PR과 main에 직접 푸시할 때 실행된다', () => {
+  const workflow = readFileSync('.github/workflows/menu-check.yml', 'utf8');
+  const triggers = workflow.match(/^on:\n((?: +[^\n]+\n)+)/m)[1];
+  for (const event of ['pull_request', 'push']) {
+    assert.match(triggers, new RegExp(`^  ${event}:\\n    branches: \\[main\\]$`, 'm'));
+  }
+  assert.match(workflow, /run: node --test \.github\/menu\.test\.cjs/);
 });
 
 test('유입 분류 및 허용한 QR 꼬리표만 집계한다', () => {
@@ -177,19 +280,108 @@ function matches(node, selector){
   return node.tagName === selector.toUpperCase();
 }
 
-function loadMenuStatusModule(){
+function loadMenuStatusModule(now = () => 0){
   const block = menu.slice(
     menu.indexOf('  /* ---------- menu status ---------- */'),
     menu.indexOf('  function startAnalytics(')
   );
   return runInNewContext(
     block + '\n({ parseMenuState, renderStatusBadges, startMenuStatus })',
-    { Map, Promise, AbortController }
+    { Map, Promise, AbortController, performance: { now } }
   );
 }
 
+function overlayHarness(){
+  const window = new EventTarget();
+  const doc = createMockNode('html');
+  const wrap = createMockNode('div', 'wrap');
+  wrap.inert = false;
+  const document = {
+    querySelector: sel => sel === '.wrap' ? wrap : null,
+    querySelectorAll: () => []
+  };
+  const focus = [];
+  for (const node of [doc, wrap]){
+    node.classList.add = name => node.classList.toggle(name, true);
+    node.classList.remove = name => node.classList.toggle(name, false);
+  }
+  const makeDialog = id => ({
+    id, hidden: true, classList: { remove(){} },
+    querySelector: () => ({ focus(){ focus.push([id, wrap.inert]); } })
+  });
+  const viewer = makeDialog('viewer');
+  const board = makeDialog('board');
+  const opener = createMockNode('button');
+  opener.isConnected = true;
+  opener.focus = () => focus.push(['opener', wrap.inert]);
+  wrap.appendChild(opener);
+  const history = {
+    state: null,
+    pushes: 0,
+    pushState(state){ this.state = state; this.pushes++; },
+    replaceState(state){ this.state = state; },
+    back(){
+      this.state = null;
+      window.dispatchEvent(Object.assign(new Event('popstate'), { state: null }));
+    }
+  };
+  const events = [];
+  let builds = 0;
+  const overlays = menu.slice(
+    menu.indexOf('  /* ---------- overlays ---------- */'),
+    menu.indexOf('  /* ---------- photo viewer ---------- */')
+  );
+  const openViewer = menu.slice(
+    menu.indexOf('  function openViewer('),
+    menu.indexOf("  [].forEach.call(document.querySelectorAll('.thumb')")
+  );
+  const actions = runInNewContext(overlays + openViewer + '\n({ show, openViewer, requestClose })', {
+    window, document, doc, wrap, history, viewer, slides: [{ name: 'Americano' }], built: false,
+    build(){ builds++; }, jump(){}, update(){}, requestAnimationFrame(){},
+    trackEvent: (...args) => events.push(args)
+  });
+  return { ...actions, wrap, viewer, board, opener, history, focus, events, builds: () => builds };
+}
+
+test('사진 번호가 범위를 벗어나거나 정수가 아니면 뷰어를 열거나 집계하지 않는다', () => {
+  const harness = overlayHarness();
+  for (const index of [-1, 1, 0.5, NaN, Infinity, '0']) harness.openViewer(index, harness.opener);
+  assert.equal(harness.viewer.hidden, true);
+  assert.equal(harness.history.pushes, 0);
+  assert.equal(harness.events.length, 0);
+  assert.equal(harness.builds(), 0);
+  harness.openViewer(0, harness.opener);
+  assert.equal(harness.viewer.hidden, false);
+  assert.equal(harness.events[0][1].menu_item, 'Americano');
+});
+
+test('두 모달을 전환해도 배경을 잠그고 닫은 뒤 연결된 열기 버튼으로 복귀한다', () => {
+  const harness = overlayHarness();
+  const { wrap, viewer, board, opener, history, focus } = harness;
+  harness.openViewer(0, opener);
+  assert.equal(wrap.inert, true);
+  assert.deepEqual(focus, [['viewer', true]]);
+  harness.show(board);
+  assert.equal(viewer.hidden, true);
+  assert.equal(board.hidden, false);
+  assert.equal(wrap.inert, true);
+  assert.equal(history.state.ov, 'board');
+  assert.equal(history.pushes, 1);
+  harness.requestClose();
+  assert.equal(board.hidden, true);
+  assert.equal(wrap.inert, false);
+  assert.deepEqual(focus, [['viewer', true], ['board', true], ['opener', false]]);
+
+  harness.show(board, opener);
+  opener.isConnected = false;
+  harness.requestClose();
+  assert.equal(wrap.inert, false);
+  assert.deepEqual(focus.at(-1), ['board', true]);
+});
+
 function statusHarness(names, fetchFn){
-  const { startMenuStatus } = loadMenuStatusModule();
+  let time = 0;
+  const { startMenuStatus } = loadMenuStatusModule(() => time);
   const doc = new EventTarget();
   doc.hidden = false;
   const items = names.map(label => {
@@ -230,7 +422,7 @@ function statusHarness(names, fetchFn){
     };
   }
 
-  return { doc, items, timeouts, intervals, appliedStates, controller, readItem };
+  return { doc, items, timeouts, intervals, appliedStates, controller, readItem, setTime(value){ time = value; } };
 }
 
 test('상태 요청 실패·비정상 상태 코드·4초 초과 시 기존 화면을 바꾸지 않는다', async () => {
@@ -470,7 +662,7 @@ test('칸 누락·featured 오값·깨진 행 섞임·201개 응답은 전체를
   harness.controller.stop();
 });
 
-test('화면이 다시 보일 때와 보이는 동안 60초마다 상태를 갱신한다', async () => {
+test('복귀 후 상태 요청은 10초 간격으로 제한하고 보이는 동안 60초마다 갱신한다', async () => {
   let count = 0;
   const harness = statusHarness(['Vin Chaud'], () => {
     count++;
@@ -482,18 +674,28 @@ test('화면이 다시 보일 때와 보이는 동안 60초마다 상태를 갱�
   const [poll] = Array.from(harness.intervals.values());
   assert.equal(poll.ms, 60000);
 
-  poll.fn();
-  await new Promise(r => setImmediate(r));
+  async function revisit(time){
+    harness.setTime(time);
+    harness.doc.hidden = true;
+    harness.doc.dispatchEvent(new Event('visibilitychange'));
+    assert.equal(harness.intervals.size, 0);
+    harness.doc.hidden = false;
+    harness.doc.dispatchEvent(new Event('visibilitychange'));
+    await new Promise(r => setImmediate(r));
+    assert.equal(harness.intervals.size, 1);
+  }
+  await revisit(0);
+  await revisit(9999);
+  assert.equal(count, 1);
+  await revisit(10_000);
   assert.equal(count, 2);
-
-  harness.doc.hidden = true;
-  harness.doc.dispatchEvent(new Event('visibilitychange'));
-  assert.equal(harness.intervals.size, 0);
-
-  harness.doc.hidden = false;
-  harness.doc.dispatchEvent(new Event('visibilitychange'));
+  await revisit(10_001);
+  assert.equal(count, 2);
+  harness.setTime(70_001);
+  Array.from(harness.intervals.values())[0].fn();
   await new Promise(r => setImmediate(r));
   assert.equal(count, 3);
-  assert.equal(harness.intervals.size, 1);
+  await revisit(70_002);
+  assert.equal(count, 3);
   harness.controller.stop();
 });

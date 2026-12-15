@@ -54,11 +54,20 @@
     window.addEventListener('load', function(){ history.replaceState(null, '', location.pathname + location.search); });
 
   /* ---------- overlays ---------- */
+  var wrap = document.querySelector('.wrap');
   var opened = null, opener = null, closing = false;
   function show(el, from){
-    opener = from || null;
+    if (opened === el || closing) return;
+    if (from && (!opened || wrap?.contains(from))) opener = from;
+    if (opened){
+      opened.hidden = true;
+      opened.classList.remove('zoomed');
+      history.replaceState({ ov: el.id }, '');
+    } else {
+      history.pushState({ ov: el.id }, '');
+      if (wrap) wrap.inert = true;
+    }
     el.hidden = false; doc.classList.add('noscroll'); opened = el;
-    history.pushState({ ov: el.id }, '');
     var c = el.querySelector('[data-close]'); if (c) c.focus({ preventScroll: true });
   }
   function hide(){
@@ -66,7 +75,9 @@
     if (!opened) return;
     opened.hidden = true; opened.classList.remove('zoomed'); opened = null;
     doc.classList.remove('noscroll');
-    if (opener) opener.focus({ preventScroll: true });
+    if (wrap) wrap.inert = false;
+    if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+    opener = null;
   }
   function requestClose(){
     if (closing) return;
@@ -144,6 +155,7 @@
   next.addEventListener('click', function(){ go(idx + 1); });
   window.addEventListener('resize', function(){ if (opened === viewer) jump(idx); });
   function openViewer(i, from){
+    if (!Number.isInteger(i) || i < 0 || i >= slides.length) return;
     if (!built) build();
     show(viewer, from);
     trackEvent('menu_item_photo_open', { menu_item: slides[i].name });
@@ -258,6 +270,7 @@
     var STATUS_API_KEY = 'sb_publishable_TZOwQmgjnrXvfYGTkQiibA_Qqk32W-b';
     var STATUS_TIMEOUT_MS = 4000;
     var STATUS_POLL_MS = 60000;
+    var STATUS_RESUME_MS = 10_000;
 
     var docRef = options && options.document || document;
     var fetchFn = options && options.fetch || (typeof fetch === 'function' ? fetch : null);
@@ -271,6 +284,7 @@
     var latestState = null;
     var pollId = null;
     var seq = 0;
+    var lastFetchedAt = -Infinity;
 
     function applyToDom(stateMap){
       latestState = stateMap;
@@ -289,6 +303,7 @@
 
     function refresh(){
       if (!fetchFn) return Promise.resolve(false);
+      lastFetchedAt = performance.now();
       var mySeq = ++seq;
       var controller = AbortCtrl ? new AbortCtrl() : null;
       var timerId = controller ? setTimer(function(){ controller.abort(); }, STATUS_TIMEOUT_MS) : null;
@@ -338,7 +353,7 @@
       if (docRef.hidden){
         stopPolling();
       } else {
-        refresh();
+        if (performance.now() - lastFetchedAt >= STATUS_RESUME_MS) refresh();
         startPolling();
       }
     });
@@ -355,6 +370,13 @@
 
   function startAnalytics(measurementId){
     if (!/^G-[A-Z0-9]+$/.test(measurementId)) return function(){};
+
+    const storageKey = 'granary_analytics_opt_out';
+    const disableKey = 'ga-disable-' + measurementId;
+    let optedOut = false;
+    try {
+      optedOut = window.localStorage.getItem(storageKey) === '1';
+    } catch {} // 저장소가 차단된 경우 현재 페이지에서 설정을 유지한다.
 
     const source = new URLSearchParams(location.search).get('src');
     const qrSource = /^table[1-9][0-9]{0,3}$/.test(source) ? source : '';
@@ -380,38 +402,46 @@
     const visitContext = { visit_source: visitSource };
     if (qrSource) visitContext.qr_source = qrSource;
 
-    window.dataLayer = window.dataLayer || [];
+    let tagLoaded = false;
     function gtag(){ window.dataLayer.push(arguments); }
-    gtag('consent', 'default', {
-      analytics_storage: 'granted',
-      ad_storage: 'denied',
-      ad_user_data: 'denied',
-      ad_personalization: 'denied'
-    });
-    gtag('js', new Date());
-    gtag('set', visitContext);
-    gtag('config', measurementId, {
-      ...pageContext,
-      cookie_path: new URL('./', location.href).pathname,
-      cookie_flags: 'SameSite=Lax;Secure',
-      allow_google_signals: false,
-      allow_ad_personalization_signals: false
-    });
+    function loadTag(){
+      window.dataLayer = window.dataLayer || [];
+      gtag('consent', 'default', {
+        analytics_storage: 'granted',
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied'
+      });
+      gtag('js', new Date());
+      gtag('set', visitContext);
+      gtag('config', measurementId, {
+        ...pageContext,
+        cookie_path: new URL('./', location.href).pathname,
+        cookie_flags: 'SameSite=Lax;Secure',
+        allow_google_signals: false,
+        allow_ad_personalization_signals: false
+      });
+      const tag = document.createElement('script');
+      tag.async = true;
+      tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + measurementId;
+      document.head.appendChild(tag);
+      tagLoaded = true;
+    }
     function send(name, details){
+      if (optedOut) return;
       gtag('event', name, { ...pageContext, ...visitContext, ...details, send_to: measurementId });
     }
-    const tag = document.createElement('script');
-    tag.async = true;
-    tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + measurementId;
-    document.head.appendChild(tag);
 
-    document.querySelector('footer a').addEventListener('click', function(){
+    if (!optedOut) loadTag();
+    const footerLink = document.querySelector('footer a');
+    if (footerLink) footerLink.addEventListener('click', function(){
       send('instagram_click');
     });
 
     const milestones = [25, 50, 75, 100];
     let nextMilestone = 0;
     window.addEventListener('scroll', function(){
+      if (optedOut) return;
       const root = document.documentElement;
       const scrollable = root.scrollHeight - root.clientHeight;
       if (scrollable <= 0 || nextMilestone === milestones.length) return;
@@ -422,7 +452,7 @@
     }, { passive: true });
 
     // Report only time spent visible and avoid double counting on pagehide.
-    let visibleSince = document.hidden ? null : performance.now();
+    let visibleSince = optedOut || document.hidden ? null : performance.now();
     function reportVisibleTime(){
       if (visibleSince === null) return;
       const visibleMs = Math.round(performance.now() - visibleSince);
@@ -431,12 +461,34 @@
     }
     document.addEventListener('visibilitychange', function(){
       if (document.hidden) reportVisibleTime();
-      else if (visibleSince === null) visibleSince = performance.now();
+      else if (!optedOut && visibleSince === null) visibleSince = performance.now();
     });
     window.addEventListener('pagehide', reportVisibleTime);
     window.addEventListener('pageshow', function(){
-      if (!document.hidden && visibleSince === null) visibleSince = performance.now();
+      if (!optedOut && !document.hidden && visibleSince === null) visibleSince = performance.now();
     });
+
+    const toggle = document.getElementById('analytics-toggle');
+    if (toggle){
+      function updateToggle(){
+        toggle.textContent = optedOut ? '방문 통계 다시 켜기' : '방문 통계 끄기';
+      }
+      toggle.addEventListener('click', function(){
+        optedOut = !optedOut;
+        try {
+          if (optedOut) window.localStorage.setItem(storageKey, '1');
+          else window.localStorage.removeItem(storageKey);
+        } catch {} // 저장에 실패해도 현재 페이지의 선택은 적용한다.
+
+        window[disableKey] = optedOut;
+        if (tagLoaded) gtag('consent', 'update', { analytics_storage: optedOut ? 'denied' : 'granted' });
+        else if (!optedOut) loadTag();
+        visibleSince = optedOut || document.hidden ? null : performance.now();
+        updateToggle();
+      });
+      updateToggle();
+      toggle.hidden = false;
+    }
     return send;
   }
 })();
